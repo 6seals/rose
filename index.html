@@ -6,11 +6,7 @@
   <title>Для тебя</title>
   <script src="https://telegram.org"></script>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body {
       width: 100%;
       height: 100%;
@@ -36,9 +32,13 @@
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
 
-  let width = 0;
-  let height = 0;
+  // Мелкая сетка символов как на скриншоте
+  const phrase = "для*тебя*";
+  const fontSize = 9;
+  const charW = 5.4;
+  const charH = 9.8;
 
+  let width = 0, height = 0;
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     width = window.innerWidth;
@@ -52,55 +52,65 @@
 
   let t = 0;
 
-  function project(x, y, z, scale) {
-    const fov = 4.0;
-    const perspective = fov / (fov - z);
-    return {
-      x: width / 2 + x * scale * perspective,
-      y: height / 2 - y * scale * perspective + 12,
-      z: z
-    };
+  // Заливка треугольника в z-буфер символов (делает края лепестков идеально чёткими без дыр)
+  function drawTri(p1, p2, p3, l1, l2, l3, zbuf, lightBuf, cols, rows) {
+    const minX = Math.max(0, Math.floor(Math.min(p1.x, p2.x, p3.x) / charW));
+    const maxX = Math.min(cols - 1, Math.ceil(Math.max(p1.x, p2.x, p3.x) / charW));
+    const minY = Math.max(0, Math.floor(Math.min(p1.y, p2.y, p3.y) / charH));
+    const maxY = Math.min(rows - 1, Math.ceil(Math.max(p1.y, p2.y, p3.y) / charH));
+
+    const denom = (p2.y - p3.y) * (p1.x - p3.x) + (p3.x - p2.x) * (p1.y - p3.y);
+    if (Math.abs(denom) < 0.001) return;
+
+    for (let r = minY; r <= maxY; r++) {
+      const py = r * charH + charH * 0.5;
+      for (let c = minX; c <= maxX; c++) {
+        const px = c * charW + charW * 0.5;
+
+        const w1 = ((p2.y - p3.y) * (px - p3.x) + (p3.x - p2.x) * (py - p3.y)) / denom;
+        const w2 = ((p3.y - p1.y) * (px - p3.x) + (p1.x - p3.x) * (py - p3.y)) / denom;
+        const w3 = 1 - w1 - w2;
+
+        if (w1 >= -0.02 && w2 >= -0.02 && w3 >= -0.02) {
+          const z = w1 * p1.z + w2 * p2.z + w3 * p3.z;
+          const idx = r * cols + c;
+          if (z > zbuf[idx]) {
+            zbuf[idx] = z;
+            lightBuf[idx] = w1 * l1 + w2 * l2 + w3 * l3;
+          }
+        }
+      }
+    }
   }
 
   function render() {
     ctx.fillStyle = '#050505';
     ctx.fillRect(0, 0, width, height);
 
-    const minSide = Math.min(width, height);
+    const cols = Math.floor(width / charW);
+    const rows = Math.floor(height / charH);
+    const zbuf = new Float32Array(cols * rows).fill(-9999);
+    const lightBuf = new Float32Array(cols * rows).fill(0);
 
-    // Мягкое тёмно-алое свечение за бутоном
-    const glow = ctx.createRadialGradient(
-      width / 2, height / 2, minSide * 0.02,
-      width / 2, height / 2, minSide * 0.42
-    );
-    glow.addColorStop(0, 'rgba(210, 15, 55, 0.18)');
-    glow.addColorStop(1, 'rgba(5, 5, 5, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, width, height);
-
-    // Оптимальный размер бутона с аккуратными отступами по краям экрана
-    const scale = minSide * 0.25;
-    // Плавное, сдержанное распускание (цветок остаётся красивым бутоном)
-    const bloom = 0.58 + 0.32 * Math.min(1, t * 0.35);
+    const scale = Math.min(width, height) * 0.30;
+    const bloom = 0.62 + 0.30 * Math.min(1, t * 0.35);
     const yaw = t * 0.42;
-    const pitch = 0.52;
+    const pitch = 0.56;
 
-    const quads = [];
-    const numPetals = 15;
+    const numPetals = 14;
     const goldenAngle = 2.3999632;
 
     for (let p = 0; p < numPetals; p++) {
       const k = p / (numPetals - 1);
       const baseAngle = p * goldenAngle + yaw;
 
-      // Размеры и расположение каждого лепестка от сердцевины к внешнему краю
-      const baseR = 0.05 + Math.pow(k, 1.15) * 0.35;
+      const baseR = 0.06 + Math.pow(k, 1.15) * 0.36;
       const petalH = 1.24 - k * 0.14;
-      const petalSpan = 1.52 + k * 0.42;
-      const tilt = (0.06 + Math.pow(k, 1.35) * 0.38) * bloom;
+      const petalSpan = 1.50 + k * 0.42;
+      const tilt = (0.07 + Math.pow(k, 1.35) * 0.38) * bloom;
 
-      const uSteps = 15;
-      const vSteps = 16;
+      const uSteps = 12;
+      const vSteps = 14;
       const grid = [];
 
       for (let iu = 0; iu <= uSteps; iu++) {
@@ -110,17 +120,14 @@
         for (let iv = 0; iv <= vSteps; iv++) {
           const v = (iv / vSteps) * 2 - 1;
 
-          // Округлая форма лепестка (сужается к низу, расширяется кверху)
           const widthEnv = Math.sin(Math.pow(u, 0.62) * Math.PI);
           const vClamped = v * (0.16 + 0.84 * widthEnv);
 
-          // Плавная волна по верхнему краю лепестка
-          const topWave = 1.0 - 0.07 * Math.cos(v * Math.PI) * Math.pow(u, 2);
+          const topWave = 1.0 - 0.08 * Math.cos(v * Math.PI) * Math.pow(u, 2);
           const uEff = u * topWave;
 
           const phi = baseAngle + vClamped * petalSpan * 0.5;
-          // Характерный отгиб верхнего края лепестка наружу
-          const curlOut = uEff > 0.68 ? Math.pow((uEff - 0.68) / 0.32, 2) * (0.11 + k * 0.2) * bloom : 0;
+          const curlOut = uEff > 0.68 ? Math.pow((uEff - 0.68) / 0.32, 2) * (0.12 + k * 0.2) * bloom : 0;
 
           const r = baseR + uEff * Math.sin(tilt) * 0.64 + (1 - v * v) * 0.085 + curlOut;
           const y3d = (uEff - 0.42) * petalH * Math.cos(tilt * 0.72) - k * 0.09;
@@ -131,8 +138,21 @@
           const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
           const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
 
-          const proj = project(x3d, yRot, zRot, scale);
-          row.push({ ...proj, u: uEff, v: Math.abs(v) });
+          const fov = 4.0;
+          const perspective = fov / (fov - zRot);
+
+          // Расчёт света: глубокая чёрная тень у основания (создаёт пробелы между слоями) и яркий край
+          const baseShadow = Math.pow(uEff, 1.75);
+          const depthShade = (zRot + 1.0) / 2.0;
+          const rimGlow = Math.pow(uEff, 3.2) * 0.42 + Math.pow(Math.abs(v), 2.8) * 0.18;
+          const light = Math.min(1.0, (depthShade * 0.65 + 0.35) * baseShadow + rimGlow);
+
+          row.push({
+            x: width / 2 + x3d * scale * perspective,
+            y: height / 2 - yRot * scale * perspective + 15,
+            z: zRot,
+            light: light
+          });
         }
         grid.push(row);
       }
@@ -144,58 +164,30 @@
           const p3 = grid[iu + 1][iv + 1];
           const p4 = grid[iu][iv + 1];
 
-          quads.push({
-            pts: [p1, p2, p3, p4],
-            z: (p1.z + p2.z + p3.z + p4.z) * 0.25,
-            u: (p1.u + p2.u + p3.u + p4.u) * 0.25,
-            v: (p1.v + p2.v + p3.v + p4.v) * 0.25,
-            isTopEdge: iu === uSteps - 1,
-            isSideEdge: iv === 0 || iv === vSteps - 1
-          });
+          drawTri(p1, p2, p3, p1.light, p2.light, p3.light, zbuf, lightBuf, cols, rows);
+          drawTri(p1, p3, p4, p1.light, p3.light, p4.light, zbuf, lightBuf, cols, rows);
         }
       }
     }
 
-    // Отрисовка от дальних лепестков к ближним
-    quads.sort((a, b) => a.z - b.z);
+    ctx.font = `bold ${fontSize}px monospace`;
+    ctx.textBaseline = 'top';
 
-    for (let i = 0; i < quads.length; i++) {
-      const q = quads[i];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        const l = lightBuf[idx];
 
-      // Глубокая тень у основания и яркий бархатный перелив к краям
-      const baseShadow = Math.pow(q.u, 1.5);
-      const depthShade = (q.z + 1.0) / 2.0;
-      const rimGlow = Math.pow(q.u, 3.0) * 0.34 + Math.pow(q.v, 2.6) * 0.14;
+        // Порог отсечения (l > 0.13) оставляет чёрные пробелы между лепестками
+        if (zbuf[idx] > -9000 && l > 0.13) {
+          const rCol = Math.floor(255 * Math.pow(l, 0.8));
+          const gCol = Math.floor(28 * Math.pow(l, 2.1));
+          const bCol = Math.floor(68 * Math.pow(l, 1.6));
 
-      let light = (depthShade * 0.65 + 0.35) * baseShadow + rimGlow;
-      light = Math.max(0.05, Math.min(1.0, light));
-
-      const rCol = Math.floor(245 * Math.pow(light, 0.85));
-      const gCol = Math.floor(22 * Math.pow(light, 2.2));
-      const bCol = Math.floor(56 * Math.pow(light, 1.7));
-
-      ctx.beginPath();
-      ctx.moveTo(q.pts[0].x, q.pts[0].y);
-      ctx.lineTo(q.pts[1].x, q.pts[1].y);
-      ctx.lineTo(q.pts[2].x, q.pts[2].y);
-      ctx.lineTo(q.pts[3].x, q.pts[3].y);
-      ctx.closePath();
-
-      const fill = `rgb(${rCol},${gCol},${bCol})`;
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = fill;
-      ctx.lineWidth = 0.6;
-      ctx.stroke();
-
-      // Чёткая светящаяся кромка по краю каждого лепестка для разделения слоёв
-      if (q.isTopEdge) {
-        ctx.beginPath();
-        ctx.moveTo(q.pts[1].x, q.pts[1].y);
-        ctx.lineTo(q.pts[2].x, q.pts[2].y);
-        ctx.strokeStyle = `rgba(255, 115, 145, ${0.42 + light * 0.52})`;
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
+          ctx.fillStyle = `rgb(${rCol},${gCol},${bCol})`;
+          const ch = phrase[(r * 2 + c) % phrase.length];
+          ctx.fillText(ch, c * charW, r * charH);
+        }
       }
     }
 
