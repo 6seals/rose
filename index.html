@@ -40,12 +40,54 @@
   window.addEventListener('resize', resize);
   resize();
 
-  const phrase = "для*тебя*";
-  const fontSize = 11;
-  const charW = 6.8;
-  const charH = 12;
+  // Набор символов от тёмных (тонких) к светлым (плотным) для создания объёма
+  const asciiChars = ".,-~:;=!*#$@";
+  const fontSize = 10;
+  const charW = 6.2;
+  const charH = 11;
 
   let t = 0;
+
+  function plotPoint(x3d, y3d, z3d, type, lightBoost, zbuf, colorBuf, charBuf, cols, rows, scale) {
+    const pitch = 0.42;
+    const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
+    const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
+
+    const fov = 3.2;
+    const perspective = fov / (fov - zRot);
+
+    const sx = Math.floor(width / 2 + x3d * scale * perspective);
+    const sy = Math.floor(height / 2 - yRot * scale * perspective - 15);
+
+    const col = Math.floor(sx / charW);
+    const row = Math.floor(sy / charH);
+
+    if (col >= 0 && col < cols && row >= 0 && row < rows) {
+      const idx = row * cols + col;
+      if (zRot > zbuf[idx]) {
+        zbuf[idx] = zRot;
+
+        let light = (zRot + 1.2) / 2.4 + lightBoost;
+        light = Math.max(0.12, Math.min(1, light));
+
+        const charIdx = Math.min(asciiChars.length - 1, Math.floor(light * asciiChars.length));
+        charBuf[idx] = asciiChars[charIdx];
+
+        if (type === 'petal') {
+          const rCol = Math.floor(255 * light);
+          const gCol = Math.floor(35 * Math.pow(light, 2.2));
+          const bCol = Math.floor(70 * Math.pow(light, 1.8));
+          colorBuf[idx] = `rgb(${rCol},${gCol},${bCol})`;
+        } else {
+          // Зелёный оттенок для стебля и листьев
+          const rCol = Math.floor(30 * light);
+          const gCol = Math.floor(195 * light);
+          const bCol = Math.floor(75 * light);
+          colorBuf[idx] = `rgb(${rCol},${gCol},${bCol})`;
+        }
+      }
+    }
+  }
 
   function render() {
     ctx.fillStyle = '#050505';
@@ -54,65 +96,79 @@
     const cols = Math.floor(width / charW);
     const rows = Math.floor(height / charH);
     const zbuf = new Float32Array(cols * rows).fill(-9999);
+    const colorBuf = new Array(cols * rows).fill(null);
     const charBuf = new Array(cols * rows).fill(null);
 
-    const bloom = Math.min(1, t * 0.4);
+    const scale = Math.min(width, height) * 0.22;
+    const bloom = Math.min(1, t * 0.35);
+    const rotY = t * 0.45;
+
+    // 1. Рисуем лепестки розы
     const layers = 5;
     const petalsPerLayer = 6;
 
     for (let l = 0; l < layers; l++) {
-      const layerRadius = 0.25 + l * 0.22;
-      const layerHeight = 0.8 - l * 0.32;
+      const layerRadius = 0.24 + l * 0.21;
+      const layerHeight = 0.85 - l * 0.3;
       const tilt = (0.3 + l * 0.28) * bloom;
 
       for (let p = 0; p < petalsPerLayer; p++) {
         const baseAngle = (p / petalsPerLayer) * Math.PI * 2 + l * 0.65;
 
-        for (let u = 0; u <= 1; u += 0.045) {
-          for (let v = -1; v <= 1; v += 0.08) {
-            const petalWidth = Math.sin(u * Math.PI) * (0.45 + l * 0.12);
-            const r = layerRadius + u * (0.7 + l * 0.15) * Math.sin(tilt);
+        for (let u = 0; u <= 1; u += 0.04) {
+          for (let v = -1; v <= 1; v += 0.07) {
+            const petalWidth = Math.sin(u * Math.PI) * (0.44 + l * 0.12);
+            const r = layerRadius + u * (0.68 + l * 0.14) * Math.sin(tilt);
             const curl = Math.pow(u, 2) * 0.35 * bloom;
 
             const localX = v * petalWidth;
             const localY = layerHeight + u * Math.cos(tilt) - curl;
             const localZ = r + (1 - v * v) * 0.18;
 
-            const angle = baseAngle + t * 0.55;
+            const angle = baseAngle + rotY;
             const x3d = localZ * Math.sin(angle) + localX * Math.cos(angle);
             const z3d = localZ * Math.cos(angle) - localX * Math.sin(angle);
-            const y3d = localY;
 
-            const pitch = 0.48;
-            const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
-            const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
-
-            const scale = Math.min(width, height) * 0.36;
-            const fov = 3.2;
-            const perspective = fov / (fov - zRot);
-
-            const sx = Math.floor(width / 2 + x3d * scale * perspective);
-            const sy = Math.floor(height / 2 - yRot * scale * perspective + 20);
-
-            const col = Math.floor(sx / charW);
-            const row = Math.floor(sy / charH);
-
-            if (col >= 0 && col < cols && row >= 0 && row < rows) {
-              const idx = row * cols + col;
-              if (zRot > zbuf[idx]) {
-                zbuf[idx] = zRot;
-
-                let light = (zRot + 1.2) / 2.4 + u * 0.35 - (l * 0.05);
-                light = Math.max(0.15, Math.min(1, light));
-
-                const rCol = Math.floor(255 * light);
-                const gCol = Math.floor(40 * Math.pow(light, 2.2));
-                const bCol = Math.floor(75 * Math.pow(light, 1.8));
-
-                charBuf[idx] = `rgb(${rCol},${gCol},${bCol})`;
-              }
-            }
+            plotPoint(x3d, localY, z3d, 'petal', u * 0.35 - l * 0.05, zbuf, colorBuf, charBuf, cols, rows, scale);
           }
+        }
+      }
+    }
+
+    // 2. Рисуем стебель
+    for (let sy = -2.1; sy <= -0.35; sy += 0.04) {
+      const bend = Math.sin(sy * 1.5) * 0.08;
+      for (let a = 0; a < Math.PI * 2; a += 0.5) {
+        const radius = 0.045;
+        const lx = bend + Math.cos(a) * radius;
+        const lz = Math.sin(a) * radius;
+
+        const x3d = lz * Math.sin(rotY) + lx * Math.cos(rotY);
+        const z3d = lz * Math.cos(rotY) - lx * Math.sin(rotY);
+
+        plotPoint(x3d, sy, z3d, 'stem', 0.1, zbuf, colorBuf, charBuf, cols, rows, scale);
+      }
+    }
+
+    // 3. Рисуем два листочка на стебле
+    const leaves = [
+      { yPos: -1.1, dir: 1, angleOffset: 0.4 },
+      { yPos: -1.55, dir: -1, angleOffset: 2.8 }
+    ];
+
+    for (const leaf of leaves) {
+      for (let u = 0; u <= 1; u += 0.05) {
+        for (let v = -1; v <= 1; v += 0.1) {
+          const leafW = Math.sin(u * Math.PI) * 0.25;
+          const lx = leaf.dir * (0.05 + u * 0.75);
+          const ly = leaf.yPos + Math.sin(u * Math.PI * 0.7) * 0.22 - Math.abs(v) * 0.05;
+          const lz = v * leafW;
+
+          const angle = rotY + leaf.angleOffset;
+          const x3d = lz * Math.sin(angle) + lx * Math.cos(angle);
+          const z3d = lz * Math.cos(angle) - lx * Math.sin(angle);
+
+          plotPoint(x3d, ly, z3d, 'stem', u * 0.25, zbuf, colorBuf, charBuf, cols, rows, scale);
         }
       }
     }
@@ -124,14 +180,13 @@
       for (let c = 0; c < cols; c++) {
         const idx = r * cols + c;
         if (charBuf[idx]) {
-          ctx.fillStyle = charBuf[idx];
-          const ch = phrase[(r * 3 + c) % phrase.length];
-          ctx.fillText(ch, c * charW, r * charH);
+          ctx.fillStyle = colorBuf[idx];
+          ctx.fillText(charBuf[idx], c * charW, r * charH);
         }
       }
     }
 
-    t += 0.025;
+    t += 0.01;
     requestAnimationFrame(render);
   }
 
