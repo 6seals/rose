@@ -32,7 +32,6 @@
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
 
-  // Мелкая сетка символов как на скриншоте
   const phrase = "для*тебя*";
   const fontSize = 9;
   const charW = 5.4;
@@ -52,7 +51,6 @@
 
   let t = 0;
 
-  // Заливка треугольника в z-буфер символов (делает края лепестков идеально чёткими без дыр)
   function drawTri(p1, p2, p3, l1, l2, l3, zbuf, lightBuf, cols, rows) {
     const minX = Math.max(0, Math.floor(Math.min(p1.x, p2.x, p3.x) / charW));
     const maxX = Math.min(cols - 1, Math.ceil(Math.max(p1.x, p2.x, p3.x) / charW));
@@ -92,25 +90,28 @@
     const zbuf = new Float32Array(cols * rows).fill(-9999);
     const lightBuf = new Float32Array(cols * rows).fill(0);
 
-    const scale = Math.min(width, height) * 0.30;
-    const bloom = 0.62 + 0.30 * Math.min(1, t * 0.35);
+    // Увеличил масштаб до 0.41, чтобы бутон был крупным и пышным как на фото
+    const scale = Math.min(width, height) * 0.41;
+    const bloom = 0.68 + 0.28 * Math.min(1, t * 0.35);
     const yaw = t * 0.42;
-    const pitch = 0.56;
+    const pitch = 0.58; // Угол наклона, как на скриншоте
 
-    const numPetals = 14;
+    // 20 пышных лепестков от плотного центра к широким внешним ярусам
+    const numPetals = 20;
     const goldenAngle = 2.3999632;
 
     for (let p = 0; p < numPetals; p++) {
       const k = p / (numPetals - 1);
       const baseAngle = p * goldenAngle + yaw;
 
-      const baseR = 0.06 + Math.pow(k, 1.15) * 0.36;
-      const petalH = 1.24 - k * 0.14;
-      const petalSpan = 1.50 + k * 0.42;
-      const tilt = (0.07 + Math.pow(k, 1.35) * 0.38) * bloom;
+      // Более широкий размах лепестков для пышности бутона
+      const baseR = 0.06 + Math.pow(k, 1.05) * 0.48;
+      const petalH = 1.28 - k * 0.12;
+      const petalSpan = 1.75 + k * 0.55;
+      const tilt = (0.08 + Math.pow(k, 1.25) * 0.44) * bloom;
 
       const uSteps = 12;
-      const vSteps = 14;
+      const vSteps = 15;
       const grid = [];
 
       for (let iu = 0; iu <= uSteps; iu++) {
@@ -120,17 +121,19 @@
         for (let iv = 0; iv <= vSteps; iv++) {
           const v = (iv / vSteps) * 2 - 1;
 
-          const widthEnv = Math.sin(Math.pow(u, 0.62) * Math.PI);
-          const vClamped = v * (0.16 + 0.84 * widthEnv);
+          // Широкий округлый профиль лепестка
+          const widthEnv = Math.sin(Math.pow(u, 0.58) * Math.PI);
+          const vClamped = v * (0.20 + 0.80 * widthEnv);
 
-          const topWave = 1.0 - 0.08 * Math.cos(v * Math.PI) * Math.pow(u, 2);
+          const topWave = 1.0 - 0.07 * Math.cos(v * Math.PI) * Math.pow(u, 2);
           const uEff = u * topWave;
 
           const phi = baseAngle + vClamped * petalSpan * 0.5;
-          const curlOut = uEff > 0.68 ? Math.pow((uEff - 0.68) / 0.32, 2) * (0.12 + k * 0.2) * bloom : 0;
+          // Объёмный отгиб верхнего края лепестка
+          const curlOut = uEff > 0.65 ? Math.pow((uEff - 0.65) / 0.35, 2) * (0.14 + k * 0.24) * bloom : 0;
 
-          const r = baseR + uEff * Math.sin(tilt) * 0.64 + (1 - v * v) * 0.085 + curlOut;
-          const y3d = (uEff - 0.42) * petalH * Math.cos(tilt * 0.72) - k * 0.09;
+          const r = baseR + uEff * Math.sin(tilt) * 0.72 + (1 - v * v) * 0.11 + curlOut;
+          const y3d = (uEff - 0.42) * petalH * Math.cos(tilt * 0.72) - k * 0.11;
 
           const x3d = r * Math.sin(phi);
           const z3d = r * Math.cos(phi);
@@ -138,13 +141,13 @@
           const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
           const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
 
-          const fov = 4.0;
+          const fov = 4.2;
           const perspective = fov / (fov - zRot);
 
-          // Расчёт света: глубокая чёрная тень у основания (создаёт пробелы между слоями) и яркий край
-          const baseShadow = Math.pow(uEff, 1.75);
-          const depthShade = (zRot + 1.0) / 2.0;
-          const rimGlow = Math.pow(uEff, 3.2) * 0.42 + Math.pow(Math.abs(v), 2.8) * 0.18;
+          // Контрастные тени у основания и яркая окантовка лепестков
+          const baseShadow = Math.pow(uEff, 1.85);
+          const depthShade = (zRot + 1.1) / 2.2;
+          const rimGlow = Math.pow(uEff, 3.0) * 0.45 + Math.pow(Math.abs(v), 2.6) * 0.22;
           const light = Math.min(1.0, (depthShade * 0.65 + 0.35) * baseShadow + rimGlow);
 
           row.push({
@@ -178,11 +181,11 @@
         const idx = r * cols + c;
         const l = lightBuf[idx];
 
-        // Порог отсечения (l > 0.13) оставляет чёрные пробелы между лепестками
-        if (zbuf[idx] > -9000 && l > 0.13) {
+        // Порог 0.14 оставляет выраженные тёмные зазоры между 20 лепестками
+        if (zbuf[idx] > -9000 && l > 0.14) {
           const rCol = Math.floor(255 * Math.pow(l, 0.8));
-          const gCol = Math.floor(28 * Math.pow(l, 2.1));
-          const bCol = Math.floor(68 * Math.pow(l, 1.6));
+          const gCol = Math.floor(30 * Math.pow(l, 2.1));
+          const bCol = Math.floor(72 * Math.pow(l, 1.6));
 
           ctx.fillStyle = `rgb(${rCol},${gCol},${bCol})`;
           const ch = phrase[(r * 2 + c) % phrase.length];
