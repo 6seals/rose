@@ -1,1 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Для тебя</title>
+  <script src="https://telegram.org"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #050505;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<script>
+  const tg = window.Telegram.WebApp;
+  tg.expand();
+
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  let width, height;
+  function resize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const phrase = "для*тебя*";
+  const fontSize = 11;
+  const charW = 6.8;
+  const charH = 12;
+
+  let t = 0;
+
+  function render() {
+    ctx.fillStyle = '#050505';
+    ctx.fillRect(0, 0, width, height);
+
+    const cols = Math.floor(width / charW);
+    const rows = Math.floor(height / charH);
+    const zbuf = new Float32Array(cols * rows).fill(-9999);
+    const charBuf = new Array(cols * rows).fill(null);
+
+    const bloom = Math.min(1, t * 0.4);
+    const layers = 5;
+    const petalsPerLayer = 6;
+
+    for (let l = 0; l < layers; l++) {
+      const layerRadius = 0.25 + l * 0.22;
+      const layerHeight = 0.8 - l * 0.32;
+      const tilt = (0.3 + l * 0.28) * bloom;
+
+      for (let p = 0; p < petalsPerLayer; p++) {
+        const baseAngle = (p / petalsPerLayer) * Math.PI * 2 + l * 0.65;
+
+        for (let u = 0; u <= 1; u += 0.045) {
+          for (let v = -1; v <= 1; v += 0.08) {
+            const petalWidth = Math.sin(u * Math.PI) * (0.45 + l * 0.12);
+            const r = layerRadius + u * (0.7 + l * 0.15) * Math.sin(tilt);
+            const curl = Math.pow(u, 2) * 0.35 * bloom;
+
+            const localX = v * petalWidth;
+            const localY = layerHeight + u * Math.cos(tilt) - curl;
+            const localZ = r + (1 - v * v) * 0.18;
+
+            const angle = baseAngle + t * 0.55;
+            const x3d = localZ * Math.sin(angle) + localX * Math.cos(angle);
+            const z3d = localZ * Math.cos(angle) - localX * Math.sin(angle);
+            const y3d = localY;
+
+            const pitch = 0.48;
+            const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
+            const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
+
+            const scale = Math.min(width, height) * 0.36;
+            const fov = 3.2;
+            const perspective = fov / (fov - zRot);
+
+            const sx = Math.floor(width / 2 + x3d * scale * perspective);
+            const sy = Math.floor(height / 2 - yRot * scale * perspective + 20);
+
+            const col = Math.floor(sx / charW);
+            const row = Math.floor(sy / charH);
+
+            if (col >= 0 && col < cols && row >= 0 && row < rows) {
+              const idx = row * cols + col;
+              if (zRot > zbuf[idx]) {
+                zbuf[idx] = zRot;
+
+                let light = (zRot + 1.2) / 2.4 + u * 0.35 - (l * 0.05);
+                light = Math.max(0.15, Math.min(1, light));
+
+                const rCol = Math.floor(255 * light);
+                const gCol = Math.floor(40 * Math.pow(light, 2.2));
+                const bCol = Math.floor(75 * Math.pow(light, 1.8));
+
+                charBuf[idx] = `rgb(${rCol},${gCol},${bCol})`;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    ctx.font = `bold ${fontSize}px monospace`;
+    ctx.textBaseline = 'top';
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        if (charBuf[idx]) {
+          ctx.fillStyle = charBuf[idx];
+          const ch = phrase[(r * 3 + c) % phrase.length];
+          ctx.fillText(ch, c * charW, r * charH);
+        }
+      }
+    }
+
+    t += 0.025;
+    requestAnimationFrame(render);
+  }
+
+  render();
+</script>
+</body>
+</html>
 
