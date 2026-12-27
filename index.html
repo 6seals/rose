@@ -40,10 +40,11 @@
   window.addEventListener('resize', resize);
   resize();
 
-  const asciiChars = ".,-~:;=!*#$@";
-  const fontSize = 8;
-  const charW = 4.8;
-  const charH = 8.5;
+  // Набор символов от тёмных к плотным светлым (можно заменить на любой текст)
+  const chars = ".,-~:;=!*#$@";
+  const fontSize = 9;
+  const charW = 5.4;
+  const charH = 9.5;
 
   let t = 0;
 
@@ -57,83 +58,75 @@
     const colorBuf = new Array(cols * rows).fill(null);
     const charBuf = new Array(cols * rows).fill(null);
 
-    const scale = Math.min(width, height) * 0.21;
-    // Плавное и сдержанное раскрытие только верхних краёв бутона
-    const bloom = 0.25 + 0.75 * Math.min(1, t * 0.25);
-    const rotY = t * 0.4;
+    // Аккуратный размер бутона по центру экрана
+    const scale = Math.min(width, height) * 0.24;
+    // Плавное сдержанное раскрытие в начале (от 0.35 до 0.85)
+    const bloom = 0.35 + 0.5 * Math.min(1, t * 0.35);
+    const yaw = t * 0.45;
+    const pitch = 0.58; // Наклон как на скриншоте, чтобы было видно спираль сверху и чашу снизу
 
-    // 26 лепестков, уложенных по спирали золотого угла (137.5°)
-    const totalPetals = 26;
-    const goldenAngle = 2.3999632;
+    // Параметрическая поверхность розы (единый плотный бутон с 3.6 витками спирали)
+    const uSteps = 75;
+    const vSteps = 180;
+    const maxTheta = 3.6 * Math.PI * 2;
 
-    for (let i = 0; i < totalPetals; i++) {
-      const progress = i / (totalPetals - 1); // от 0 (центр) до 1 (внешние лепестки)
-      const baseAngle = i * goldenAngle;
+    for (let i = 0; i <= uSteps; i++) {
+      const x = i / uSteps; // 0 = центр бутона, 1 = внешний край лепестков
 
-      // Внутренние лепестки плотно скручены, внешние шире и чуть отклонены
-      const baseRadius = 0.06 + Math.pow(progress, 1.15) * 0.42;
-      const petalHeight = 0.95 - Math.pow(progress, 1.4) * 0.25;
-      const petalW = 0.22 + Math.pow(progress, 0.85) * 0.58;
+      for (let j = 0; j <= vSteps; j++) {
+        const theta = (j / vSteps) * maxTheta;
 
-      // Ограниченный угол раскрытия, чтобы бутон держал форму чаши
-      const openAngle = (0.06 + Math.pow(progress, 1.5) * 0.52) * bloom;
+        // Волна лепестков по кругу
+        const phi = (Math.PI / 2) * Math.exp(-theta / (8 * Math.PI));
+        const petalWave = 1 - 0.5 * Math.pow((5 / 4) * Math.pow(1 - ((3.6 * theta) % (2 * Math.PI)) / Math.PI, 2) - 0.25, 2);
 
-      for (let u = 0; u <= 1; u += 0.025) {
-        for (let v = -1; v <= 1; v += 0.04) {
-          // Округлый силуэт лепестка розы
-          const profile = Math.sin(Math.pow(u, 0.75) * Math.PI);
-          const halfWidth = petalW * (0.35 + 0.65 * profile);
+        const yOffset = 1.95 * x * x * Math.pow(1.27 * x - 1, 2) * Math.sin(phi);
+        const r = petalWave * (x * Math.sin(phi) + yOffset * Math.cos(phi));
 
-          // Чашеобразный изгиб лепестка (обхватывает сердцевину)
-          const cupCurve = (1 - v * v) * (0.14 + progress * 0.16);
+        // 3D координаты точки на лепестке
+        const rawX = r * Math.sin(theta);
+        const rawZ = r * Math.cos(theta);
+        const rawY = petalWave * (x * Math.cos(phi) - yOffset * Math.sin(phi)) * (0.75 + 0.35 * bloom) - 0.38;
 
-          // Характерный отгиб самого верхнего края лепестка наружу
-          const lipCurl = u > 0.72 ? Math.pow((u - 0.72) / 0.28, 2) * (0.08 + progress * 0.18) * bloom : 0;
+        // Вращение вокруг вертикальной оси
+        const x3d = rawX * Math.cos(yaw) - rawZ * Math.sin(yaw);
+        const z3d = rawX * Math.sin(yaw) + rawZ * Math.cos(yaw);
+        const y3d = rawY;
 
-          // Скручивание внутренних лепестков в тугой бутон
-          const spiralTwist = v * (0.45 - progress * 0.25);
+        // Наклон бутона к зрителю
+        const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
+        const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
 
-          const r = baseRadius + Math.sin(openAngle) * u * 0.55 + cupCurve + lipCurl;
-          const y3d = (u - 0.45) * petalHeight * Math.cos(openAngle * 0.65) - Math.pow(u, 2) * 0.08 * progress;
+        const fov = 3.5;
+        const perspective = fov / (fov - zRot);
 
-          const angle = baseAngle + spiralTwist + rotY;
-          const x3d = r * Math.sin(angle) + (v * halfWidth * 0.45) * Math.cos(angle);
-          const z3d = r * Math.cos(angle) - (v * halfWidth * 0.45) * Math.sin(angle);
+        const sx = Math.floor(width / 2 + x3d * scale * perspective);
+        const sy = Math.floor(height / 2 - yRot * scale * perspective + 15);
 
-          // Лёгкий наклон бутона к зрителю, чтобы было видно спираль внутри
-          const pitch = 0.52;
-          const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
-          const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
+        const col = Math.floor(sx / charW);
+        const row = Math.floor(sy / charH);
 
-          const fov = 3.4;
-          const perspective = fov / (fov - zRot);
+        if (col >= 0 && col < cols && row >= 0 && row < rows) {
+          const idx = row * cols + col;
+          if (zRot > zbuf[idx]) {
+            zbuf[idx] = zRot;
 
-          const sx = Math.floor(width / 2 + x3d * scale * perspective);
-          const sy = Math.floor(height / 2 - yRot * scale * perspective + 10);
+            // Освещение как на примере: яркие кромки лепестков и глубокие тени внутри витков
+            const rimLight = Math.pow(x, 0.85) * 0.55;
+            const depthLight = (zRot + 0.9) / 1.8;
+            const foldShadow = 0.7 + 0.3 * petalWave;
 
-          const col = Math.floor(sx / charW);
-          const row = Math.floor(sy / charH);
+            let light = (depthLight * 0.65 + rimLight) * foldShadow;
+            light = Math.max(0.08, Math.min(1, light));
 
-          if (col >= 0 && col < cols && row >= 0 && row < rows) {
-            const idx = row * cols + col;
-            if (zRot > zbuf[idx]) {
-              zbuf[idx] = zRot;
+            const charIdx = Math.min(chars.length - 1, Math.floor(light * chars.length));
+            charBuf[idx] = chars[charIdx];
 
-              // Глубокие тени у основания и яркие блики на верхних краях лепестков
-              const depthShade = 0.25 + 0.75 * u;
-              const edgeHighlight = u > 0.85 ? (u - 0.85) * 1.6 : 0;
-              let light = ((zRot + 0.9) / 1.8) * depthShade + edgeHighlight + (progress * 0.15);
-              light = Math.max(0.08, Math.min(1, light));
-
-              const charIdx = Math.min(asciiChars.length - 1, Math.floor(light * asciiChars.length));
-              charBuf[idx] = asciiChars[charIdx];
-
-              // Насыщенный бордово-алый градиент розы
-              const rCol = Math.floor(255 * Math.pow(light, 0.85));
-              const gCol = Math.floor(28 * Math.pow(light, 2.4));
-              const bCol = Math.floor(62 * Math.pow(light, 1.9));
-              colorBuf[idx] = `rgb(${rCol},${gCol},${bCol})`;
-            }
+            // Глубокий малиново-алый цвет с тёмными тенями у основания
+            const rCol = Math.floor(255 * Math.pow(light, 0.85));
+            const gCol = Math.floor(32 * Math.pow(light, 2.3));
+            const bCol = Math.floor(72 * Math.pow(light, 1.8));
+            colorBuf[idx] = `rgb(${rCol},${gCol},${bCol})`;
           }
         }
       }
@@ -152,7 +145,7 @@
       }
     }
 
-    t += 0.01;
+    t += 0.012;
     requestAnimationFrame(render);
   }
 
