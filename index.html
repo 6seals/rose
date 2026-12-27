@@ -40,11 +40,10 @@
   window.addEventListener('resize', resize);
   resize();
 
-  // Набор символов от тёмных к плотным светлым (можно заменить на любой текст)
   const chars = ".,-~:;=!*#$@";
-  const fontSize = 9;
-  const charW = 5.4;
-  const charH = 9.5;
+  const fontSize = 10;
+  const charW = 6.0;
+  const charH = 10.5;
 
   let t = 0;
 
@@ -58,42 +57,43 @@
     const colorBuf = new Array(cols * rows).fill(null);
     const charBuf = new Array(cols * rows).fill(null);
 
-    // Аккуратный размер бутона по центру экрана
-    const scale = Math.min(width, height) * 0.24;
-    // Плавное сдержанное раскрытие в начале (от 0.35 до 0.85)
-    const bloom = 0.35 + 0.5 * Math.min(1, t * 0.35);
-    const yaw = t * 0.45;
-    const pitch = 0.58; // Наклон как на скриншоте, чтобы было видно спираль сверху и чашу снизу
+    // Сделал бутон крупнее (0.33), чтобы были видны детали и пробелы
+    const scale = Math.min(width, height) * 0.33;
+    const bloom = 0.55 + 0.35 * Math.min(1, t * 0.35);
+    const yaw = t * 0.4;
+    const pitch = 0.55;
 
-    // Параметрическая поверхность розы (единый плотный бутон с 3.6 витками спирали)
-    const uSteps = 75;
-    const vSteps = 180;
-    const maxTheta = 3.6 * Math.PI * 2;
+    const uSteps = 85;
+    const vSteps = 210;
+    const maxTheta = 3.4 * Math.PI * 2;
 
     for (let i = 0; i <= uSteps; i++) {
-      const x = i / uSteps; // 0 = центр бутона, 1 = внешний край лепестков
+      const x = i / uSteps;
 
       for (let j = 0; j <= vSteps; j++) {
         const theta = (j / vSteps) * maxTheta;
 
-        // Волна лепестков по кругу
-        const phi = (Math.PI / 2) * Math.exp(-theta / (8 * Math.PI));
-        const petalWave = 1 - 0.5 * Math.pow((5 / 4) * Math.pow(1 - ((3.6 * theta) % (2 * Math.PI)) / Math.PI, 2) - 0.25, 2);
+        // Вычисляем фазу каждого отдельного лепестка по кругу (3.6 лепестка на виток)
+        const petalPhase = ((3.6 * theta) % (2 * Math.PI)) / Math.PI; // от 0 до 2
+        const distFromCenter = Math.abs(petalPhase - 1); // 0 в центре лепестка, 1 на стыке двух лепестков
+
+        // Оставляем явный тёмный пробел (зазор) на стыках между лепестками и у самого основания витка
+        if (distFromCenter > 0.86 || x < 0.14) continue;
+
+        const phi = (Math.PI / 2) * Math.exp(-theta / (7.5 * Math.PI));
+        const petalWave = 1 - 0.52 * Math.pow((5 / 4) * Math.pow(1 - petalPhase, 2) - 0.25, 2);
 
         const yOffset = 1.95 * x * x * Math.pow(1.27 * x - 1, 2) * Math.sin(phi);
         const r = petalWave * (x * Math.sin(phi) + yOffset * Math.cos(phi));
 
-        // 3D координаты точки на лепестке
         const rawX = r * Math.sin(theta);
         const rawZ = r * Math.cos(theta);
-        const rawY = petalWave * (x * Math.cos(phi) - yOffset * Math.sin(phi)) * (0.75 + 0.35 * bloom) - 0.38;
+        const rawY = petalWave * (x * Math.cos(phi) - yOffset * Math.sin(phi)) * (0.75 + 0.3 * bloom) - 0.35;
 
-        // Вращение вокруг вертикальной оси
         const x3d = rawX * Math.cos(yaw) - rawZ * Math.sin(yaw);
         const z3d = rawX * Math.sin(yaw) + rawZ * Math.cos(yaw);
         const y3d = rawY;
 
-        // Наклон бутона к зрителю
         const yRot = y3d * Math.cos(pitch) - z3d * Math.sin(pitch);
         const zRot = y3d * Math.sin(pitch) + z3d * Math.cos(pitch);
 
@@ -111,21 +111,20 @@
           if (zRot > zbuf[idx]) {
             zbuf[idx] = zRot;
 
-            // Освещение как на примере: яркие кромки лепестков и глубокие тени внутри витков
-            const rimLight = Math.pow(x, 0.85) * 0.55;
+            // Яркая окантовка по краям каждого лепестка и глубокая тень внутри
+            const edgeGlow = distFromCenter > 0.72 ? 0.35 : 0;
+            const tipGlow = Math.pow(x, 0.9) * 0.55;
             const depthLight = (zRot + 0.9) / 1.8;
-            const foldShadow = 0.7 + 0.3 * petalWave;
 
-            let light = (depthLight * 0.65 + rimLight) * foldShadow;
-            light = Math.max(0.08, Math.min(1, light));
+            let light = depthLight * 0.55 + tipGlow + edgeGlow;
+            light = Math.max(0.12, Math.min(1, light));
 
             const charIdx = Math.min(chars.length - 1, Math.floor(light * chars.length));
             charBuf[idx] = chars[charIdx];
 
-            // Глубокий малиново-алый цвет с тёмными тенями у основания
             const rCol = Math.floor(255 * Math.pow(light, 0.85));
-            const gCol = Math.floor(32 * Math.pow(light, 2.3));
-            const bCol = Math.floor(72 * Math.pow(light, 1.8));
+            const gCol = Math.floor(35 * Math.pow(light, 2.2));
+            const bCol = Math.floor(75 * Math.pow(light, 1.8));
             colorBuf[idx] = `rgb(${rCol},${gCol},${bCol})`;
           }
         }
@@ -145,7 +144,7 @@
       }
     }
 
-    t += 0.012;
+    t += 0.011;
     requestAnimationFrame(render);
   }
 
